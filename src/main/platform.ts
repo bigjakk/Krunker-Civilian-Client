@@ -96,12 +96,9 @@ export function applyPlatformFlags(info: PlatformInfo, advanced: AppConfig['adva
   // ── Custom Electron patch switches ──
   // Opt-in patches in the custom Electron build; a name for another OS is ignored.
   enableFeatures(
-    'KccNoPointerLockEscCooldown', 'KccPinRawPointerLock', 'KccRawInputKeepWheelMotion', 'KccRawInputFastPath',
-    'KccLeanLockedMouseMove', 'KccSkipUnobservedInputEmits', 'KccSkipCanvasPerfSampling', 'KccLabelTexturesOnce',
-    'KccCacheVsyncInterval', 'KccMacFineGpuBackpressure', 'KccAudioParamCoalesce', 'KccHrtfPannerKRateAngles',
-    'KccX11AllowUnredirect', 'KccX11RawMouse', 'KccFrameCapPreciseRelease',
+    'KccNoPointerLockEscCooldown', 'KccSkipCanvasPerfSampling', 'KccCacheVsyncInterval',
+    'KccMacFineGpuBackpressure', 'KccAudioParamCoalesce', 'KccFrameCapPreciseRelease',
   );
-  app.commandLine.appendSwitch('js-flags', '--cppheap-max-incremental-sweep-duration-ms=1');
 
   // ── ANGLE backend ──
   // 'default' means platform default: D3D11 on Windows, no override on Linux
