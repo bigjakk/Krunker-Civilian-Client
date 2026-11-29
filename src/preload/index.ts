@@ -3,6 +3,7 @@ import { fetchGame, loadMatchmakerLists } from './matchmaker';
 import type { MatchmakerConfig } from './matchmaker';
 import { hookSettings } from './settings-render';
 import { hookNativeImport } from './native-import';
+import { hookJoinLinks } from './join-links';
 import { initUserscripts } from './userscripts';
 import { initTranslator } from './translator';
 import { clampBrightness, installCompositorAnimFix, setDeathAnimBlock, setGameBrightness, setMenuTimer, setWatermark, showToast } from './utils';
@@ -508,6 +509,7 @@ ipcRenderer.on('main_did-finish-load', () => {
     ) {
       clearInterval(pollInterval);
       _console.log('[KCC] Settings window found, hooking...');
+      hookJoinLinks();
       hookSettings();
       hookNativeImport();
     }
