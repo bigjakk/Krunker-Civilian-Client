@@ -24,7 +24,7 @@ const https = require('https');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 
 // ── Configuration ──────────────────────────────────────────────────────────
 const GITHUB_BASE = 'https://github.com';
@@ -32,9 +32,9 @@ const REPO = 'bigjakk/Electron-Websocket-Fix';
 const RELEASE_TAG = 'v45.4.1';
 
 const PLATFORMS = {
-    win32: { asset: 'electron-v45.4.1-kcc-patched-windows-x64.zip' },
-    linux: { asset: 'electron-v45.4.1-kcc-patched-linux-x64.zip' },
-    darwin: { asset: 'electron-v45.4.1-kcc-patched-mac-arm64.zip' },
+    win32: { asset: 'electron-v45.4.1-kcc-patched-windows-x64.zip', exe: 'electron.exe' },
+    linux: { asset: 'electron-v45.4.1-kcc-patched-linux-x64.zip', exe: 'electron' },
+    darwin: { asset: 'electron-v45.4.1-kcc-patched-mac-arm64.zip', exe: 'Electron.app/Contents/MacOS/Electron' },
 };
 
 const IS_WIN = process.platform === 'win32';
@@ -98,14 +98,12 @@ function downloadToFile(url, dest) {
 }
 
 function extractZip(zipPath, destDir) {
-    // Use PowerShell on Windows, unzip on Linux/macOS
-    if (process.platform === 'win32') {
-        execSync(
-            `powershell -NoProfile -Command "Expand-Archive -Force -Path '${zipPath}' -DestinationPath '${destDir}'"`,
-            { stdio: 'inherit' }
-        );
+    if (IS_WIN) {
+        // System32's bsdtar with relative paths: GNU tar can't read zips, Expand-Archive fails under PowerShell 7.6, and bsdtar reads arguments as ANSI
+        const cwd = path.dirname(zipPath);
+        execFileSync(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', path.basename(zipPath), '-C', path.relative(cwd, destDir)], { cwd, stdio: 'inherit' });
     } else {
-        execSync(`unzip -o "${zipPath}" -d "${destDir}"`, { stdio: 'inherit' });
+        execFileSync('unzip', ['-o', zipPath, '-d', destDir], { stdio: 'inherit' });
     }
 }
 
@@ -114,12 +112,13 @@ function extractZip(zipPath, destDir) {
 async function installTo(distDir, platform) {
     const force = process.argv.includes('--force');
     const patchedMarker = path.join(distDir, '.patched');
+    const exePath = path.join(distDir, platform.exe);
     const tempZip = path.join(ELECTRON_BASE, `_electron-patched-${platform.asset}`);
     const label = path.relative(path.resolve(__dirname, '..'), distDir);
 
     // Check if this exact asset is already installed.
     // The marker stores the asset filename to handle version changes.
-    if (!force && fs.existsSync(patchedMarker)) {
+    if (!force && fs.existsSync(patchedMarker) && fs.existsSync(exePath)) {
         const installed = fs.readFileSync(patchedMarker, 'utf8').trim();
         if (installed === platform.asset) {
             console.log(`  [${label}] ${platform.asset} already installed, skipping`);
@@ -147,10 +146,14 @@ async function installTo(distDir, platform) {
         fs.rmSync(distDir, { recursive: true, force: true });
     }
     fs.mkdirSync(distDir, { recursive: true });
-    extractZip(tempZip, distDir);
-
-    // Clean up temp zip
-    fs.unlinkSync(tempZip);
+    try {
+        extractZip(tempZip, distDir);
+    } finally {
+        fs.unlinkSync(tempZip);
+    }
+    if (!fs.existsSync(exePath)) {
+        throw new Error(`extracted ${platform.asset} but ${platform.exe} is missing`);
+    }
 
     // Write marker with asset name for future skip-check
     fs.writeFileSync(patchedMarker, platform.asset);
@@ -166,23 +169,15 @@ async function installTo(distDir, platform) {
 // ── Main ───────────────────────────────────────────────────────────────────
 
 async function main() {
-    if (IS_MAC) {
-        await installTo(path.join(ELECTRON_BASE, 'dist'), PLATFORMS.darwin);
-    } else if (IS_WIN) {
-        await installTo(path.join(ELECTRON_BASE, 'dist'), PLATFORMS.win32);
-    } else {
-        await installTo(path.join(ELECTRON_BASE, 'dist'), PLATFORMS.linux);
-        // CI builds Windows on a Windows runner, so only local Linux needs this
-        if (!IS_CI) await installTo(path.join(ELECTRON_BASE, 'dist-win'), PLATFORMS.win32);
-    }
+    const host = IS_WIN ? PLATFORMS.win32 : IS_MAC ? PLATFORMS.darwin : PLATFORMS.linux;
+    await installTo(path.join(ELECTRON_BASE, 'dist'), host);
 
     // Write path.txt so the electron package's lazy downloader (index.js)
     // considers the binary already installed and doesn't re-download stock.
-    let platformExe;
-    if (IS_WIN) platformExe = 'electron.exe';
-    else if (IS_MAC) platformExe = 'Electron.app/Contents/MacOS/Electron';
-    else platformExe = 'electron';
-    fs.writeFileSync(path.join(ELECTRON_BASE, 'path.txt'), platformExe);
+    fs.writeFileSync(path.join(ELECTRON_BASE, 'path.txt'), host.exe);
+
+    // CI builds Windows on a Windows runner, so only local Linux needs this
+    if (host === PLATFORMS.linux && !IS_CI) await installTo(path.join(ELECTRON_BASE, 'dist-win'), PLATFORMS.win32);
 }
 
 console.log('[KCC] Setting up patched Electron...');
