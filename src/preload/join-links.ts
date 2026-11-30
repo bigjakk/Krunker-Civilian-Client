@@ -1,11 +1,10 @@
 import { savedConsole as _console } from './saved-console';
 
-// Krunker's join only takes ?game= and ?party= links and REGION:code; other krunker.io links do nothing there.
-function gameWindowURL(text: string): string | null {
+// Krunker's join rejects demo links; loading the page opens them.
+function demoURL(text: string): string | null {
   const trimmed = text.trim();
   const url = URL.parse(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
-  if (!url || !/^(www\.)?krunker\.io$/.test(url.hostname) || url.pathname !== '/' || !url.search) return null;
-  if (/^\?(game|party)=/.test(url.search)) return null;
+  if (!url || !/^(www\.)?krunker\.io$/.test(url.hostname) || url.pathname !== '/' || !url.searchParams.get('demo')) return null;
   return `https://krunker.io/${url.search}`;
 }
 
@@ -14,7 +13,7 @@ export function hookJoinLinks(): void {
   document.addEventListener('click', (e) => {
     if (!(e.target instanceof Element) || !e.target.closest('#menuBtnJoin')) return;
     navigator.clipboard.readText().then((text) => {
-      const url = gameWindowURL(text);
+      const url = demoURL(text);
       if (url) window.location.href = url;
     }).catch(() => {});
   }, true);
@@ -26,7 +25,7 @@ export function hookJoinLinks(): void {
     return;
   }
   w.joinGame = (...args: unknown[]) => {
-    const url = gameWindowURL((document.getElementById('gameURL') as HTMLInputElement | null)?.value ?? '');
+    const url = demoURL((document.getElementById('gameURL') as HTMLInputElement | null)?.value ?? '');
     if (url) window.location.href = url;
     else return joinGame(...args);
   };
