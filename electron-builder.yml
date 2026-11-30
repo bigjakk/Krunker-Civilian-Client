@@ -52,6 +52,8 @@ win:
 nsis:
   oneClick: false
   include: build/installer.nsh
+  # The updater downloads the whole installer; the differential-aware payload only compresses worse
+  differentialPackage: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
