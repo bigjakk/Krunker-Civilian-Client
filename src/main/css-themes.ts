@@ -132,17 +132,23 @@ export function getLoadingScreenCSS(loadingTheme: string, backgroundUrl: string,
 
     if (!imageUrl) return '';
 
+    // Krunker's load curtain, unstyled until its game-start fade: over the menu (10), under errors (100); hidden after the fade so animations stop, imageless on the error screen (e.g. game full)
     return `
-#instructionHolder[style^="display: block"] {
-    background-image: initial !important;
-}
-#instructionHolder {
+#instructionsFadeBG {
     background-image: ${imageUrl} !important;
     background-size: cover !important;
     background-position: center !important;
+    z-index: 99 !important;
 }
-#instructions {
-    display: block;
+#instructionsFadeBG:not([style]) {
+    pointer-events: auto;
+}
+#instructionsFadeBG[style] {
     visibility: hidden;
+    transition: opacity 0.7s ease-in-out, visibility 0s 0.7s;
+}
+#instructionsFadeBG:has(~ #instructionHolder.onError) {
+    background-image: none !important;
+    z-index: auto !important;
 }`;
 }
