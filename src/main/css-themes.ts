@@ -108,8 +108,7 @@ export function getLoadingScreenCSS(loadingTheme: string, backgroundUrl: string,
     // Explicit URL takes priority
     if (backgroundUrl) {
         try {
-            new URL(backgroundUrl);
-            imageUrl = `url(${backgroundUrl})`;
+            imageUrl = `url(${JSON.stringify(new URL(backgroundUrl).href)})`;
         } catch { /* invalid URL — ignore */ }
     }
 
