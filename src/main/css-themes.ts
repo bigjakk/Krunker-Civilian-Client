@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync } from 'fs';
 import { join, extname, basename } from 'path';
 import { electronLog } from './logger';
+import { KCC_LOADING_POSTER } from './loading-poster';
 
 export interface ThemeEntry {
     id: string;
@@ -59,6 +60,7 @@ const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
 export function listLoadingThemes(swapDir: string): LoadingThemeEntry[] {
     const entries: LoadingThemeEntry[] = [
         { id: 'disabled', label: 'Disabled (Default)' },
+        { id: 'builtin:poster', label: 'KCC Poster (Built-in)' },
         { id: 'swap:random', label: 'Random (from backgrounds/)' },
     ];
     const bgDir = join(swapDir, 'backgrounds');
@@ -113,7 +115,9 @@ export function getLoadingScreenCSS(loadingTheme: string, backgroundUrl: string,
 
     if (!imageUrl && loadingTheme && loadingTheme !== 'disabled') {
         const bgDir = join(swapDir, 'backgrounds');
-        if (loadingTheme === 'swap:random') {
+        if (loadingTheme === 'builtin:poster') {
+            imageUrl = `url(${KCC_LOADING_POSTER})`;
+        } else if (loadingTheme === 'swap:random') {
             const files = getBackgroundFiles(swapDir);
             if (files.length > 0) {
                 const pick = files[Math.floor(Math.random() * files.length)];
