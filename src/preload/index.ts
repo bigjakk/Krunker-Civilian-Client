@@ -1,4 +1,4 @@
-import { ipcRenderer } from 'electron';
+import { ipcRenderer, webFrame } from 'electron';
 import { fetchGame, loadMatchmakerLists } from './matchmaker';
 import type { MatchmakerConfig } from './matchmaker';
 import { hookSettings } from './settings-render';
@@ -39,6 +39,16 @@ installGameSocketTap();
 
 // ── Sky override: wrap window.fetch before the map config request goes out ──
 installSkyHook();
+
+// ── Loading background: injected at document start so Krunker's spinner never paints first ──
+if (location.origin === 'https://krunker.io' && location.pathname === '/') {
+  try {
+    const loadingCss: string = ipcRenderer.sendSync('get-loading-screen-css');
+    if (loadingCss) webFrame.insertCSS(loadingCss);
+  } catch (err) {
+    _console.warn('[KCC] Loading background failed:', err);
+  }
+}
 
 // preventDefault on wheel events avoids Chromium 100+ pacing frame production to vsync during scroll gestures (FPS would tank from 1000+ to refresh rate). Skip when target is inside a real scrollable element so menus still scroll. krunker.io only: community.krunker.io scrolls the document.
 if (location.origin === 'https://krunker.io') window.addEventListener('wheel', (e: WheelEvent) => {

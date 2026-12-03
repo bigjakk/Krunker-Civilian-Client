@@ -915,12 +915,7 @@ async function launchApp(): Promise<void> {
       win.webContents.insertCSS(ALL_CLIENT_CSS),
     ];
 
-    const uiConf = config.get('ui');
     applyGameTheme();
-
-    // Inject loading screen background
-    const loadingCSS = getLoadingScreenCSS(uiConf?.loadingTheme || 'disabled', uiConf?.backgroundUrl || '', swapDir);
-    if (loadingCSS) cssInjections.push(win.webContents.insertCSS(loadingCSS));
 
     Promise.all(cssInjections).catch((err) => electronLog.warn('[KCC] CSS injection failed:', err));
 
@@ -1253,8 +1248,15 @@ async function launchApp(): Promise<void> {
       useImage: resolveSkyImage(uiConf?.skyImage || '', swapDir) !== null,
     };
   });
-  ipcMain.handle('get-loading-screen-css', (_e, loadingTheme: string, backgroundUrl: string) => {
-    return getLoadingScreenCSS(loadingTheme, backgroundUrl, swapDir);
+  // Sync IPC: always set returnValue or the page hangs. Reads an unsaved write too, since F5 can beat the 300 ms save.
+  ipcMain.on('get-loading-screen-css', (e) => {
+    try {
+      const uiConf = (pendingConfigWrites.get('ui') ?? config.get('ui')) as typeof DEFAULT_CONFIG.ui | undefined;
+      e.returnValue = getLoadingScreenCSS(uiConf?.loadingTheme || DEFAULT_CONFIG.ui.loadingTheme, uiConf?.backgroundUrl || '', swapDir);
+    } catch (err) {
+      electronLog.warn('[KCC] Loading background failed:', err);
+      e.returnValue = '';
+    }
   });
 
   // ── Changelog IPC handler (fetch release notes from GitHub) ──
