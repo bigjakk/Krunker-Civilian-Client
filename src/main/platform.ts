@@ -38,8 +38,9 @@ export function clampFrameCap(raw: unknown): number {
 /** Canonical set of valid `angleBackend` values per platform. The settings UI dropdown must stay in sync. */
 export function getValidAngleBackends(info: PlatformInfo): readonly string[] {
   if (info.isWindows) return ['default', 'gl', 'd3d11', 'd3d11on12'];
-  // macOS ANGLE has no Vulkan backend (Metal/GL only)
-  return info.isLinux ? ['default', 'gl', 'vulkan'] : ['default', 'gl'];
+  if (info.isLinux) return ['default', 'gl', 'vulkan'];
+  // Chromium 152+ allows only Metal on macOS: --use-angle=gl leaves the GPU process with no GL
+  return ['default'];
 }
 
 export function applyPlatformFlags(info: PlatformInfo, advanced: AppConfig['advanced'], performance: AppConfig['performance']): void {

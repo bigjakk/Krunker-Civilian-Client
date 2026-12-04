@@ -602,27 +602,29 @@ export function buildPerformanceSection(
     onChange: (v) => { perf.highPerformanceGpu = v; savePerf(); },
   }));
 
-  const angleOptions: Array<{ value: string; label: string }> = isWindows
-    ? [
-        { value: 'default', label: 'Default (D3D11)' },
-        { value: 'gl',      label: 'OpenGL' },
-        { value: 'd3d11',   label: 'Direct3D 11' },
-        { value: 'd3d11on12', label: 'D3D11on12' },
-      ]
-    : [
-        { value: 'default', label: 'Default' },
-        { value: 'gl',     label: 'OpenGL' },
-      ];
-  // ANGLE has no Vulkan backend on macOS
-  if (process.platform === 'linux') angleOptions.push({ value: 'vulkan', label: 'Vulkan' });
+  // macOS allows only Metal (see getValidAngleBackends), so there's nothing to choose there
+  if (process.platform !== 'darwin') {
+    const angleOptions: Array<{ value: string; label: string }> = isWindows
+      ? [
+          { value: 'default', label: 'Default (D3D11)' },
+          { value: 'gl',      label: 'OpenGL' },
+          { value: 'd3d11',   label: 'Direct3D 11' },
+          { value: 'd3d11on12', label: 'D3D11on12' },
+        ]
+      : [
+          { value: 'default', label: 'Default' },
+          { value: 'gl',     label: 'OpenGL' },
+          { value: 'vulkan', label: 'Vulkan' },
+        ];
 
-  sysGroup.appendChild(createSelectRow({
-    label: 'ANGLE Backend',
-    desc: 'Graphics API used for WebGL rendering',
-    options: angleOptions,
-    value: adv.angleBackend, restart: true,
-    onChange: (v) => { adv.angleBackend = v; saveAdv(); },
-  }));
+    sysGroup.appendChild(createSelectRow({
+      label: 'ANGLE Backend',
+      desc: 'Graphics API used for WebGL rendering',
+      options: angleOptions,
+      value: adv.angleBackend, restart: true,
+      onChange: (v) => { adv.angleBackend = v; saveAdv(); },
+    }));
+  }
 
   const flagsGroup = createGroup(body, 'Chromium Flags');
 
