@@ -1,14 +1,13 @@
 'use strict';
 
 /**
- * Downloads patched Electron 43.0.0 builds for Windows, Linux, and macOS.
+ * Downloads patched Electron 45.4.1 builds for Windows, Linux, and macOS.
  *
  * The patched Electron fixes input starvation ("aim freeze") when --disable-frame-rate-limit
  * is active on modern Chromium. Without this, uncapped FPS causes 50-300ms input delays.
  * This build also bundles thegu5's frame-pacing patch so pending-frame limits are still
  * enforced under --disable-frame-rate-limit, plus the CustomFrameCap feature backing the
- * exact FPS cap. The macOS (arm64) build additionally carries a null-guard for the Chromium
- * mac present-path crash (external_begin_frame_source() null deref).
+ * exact FPS cap.
  *
  * Platform behavior (electron-builder.yml packages from dist/):
  *   Windows:  patched Win   → dist/
@@ -18,28 +17,30 @@
  * Usage:
  *   node scripts/download-electron.js            # download if needed
  *   node scripts/download-electron.js --force     # re-download even if present
+ *   KCC_ELECTRON_DIR=<folder> npm install         # install from the zips in <folder>, not the release
  */
 
 const https = require('https');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 
 // ── Configuration ──────────────────────────────────────────────────────────
 const GITHUB_BASE = 'https://github.com';
 const REPO = 'bigjakk/Electron-Websocket-Fix';
-const RELEASE_TAG = 'v43.0.0-framecap';
+const RELEASE_TAG = 'v45.4.1';
 
 const PLATFORMS = {
-    win32: { asset: 'electron-v43.0.0-ws-frameThrottle-frameCap2-patched-windows-x64.zip' },
-    linux: { asset: 'electron-v43.0.0-ws-frameThrottle-frameCap2-patched-linux-x64.zip' },
-    darwin: { asset: 'electron-v43.0.0-ws-frameThrottle-frameCap2-patched-mac-arm64.zip' },
+    win32: { asset: 'electron-v45.4.1-kcc-patched-windows-x64.zip', exe: 'electron.exe' },
+    linux: { asset: 'electron-v45.4.1-kcc-patched-linux-x64.zip', exe: 'electron' },
+    darwin: { asset: 'electron-v45.4.1-kcc-patched-mac-arm64.zip', exe: 'Electron.app/Contents/MacOS/Electron' },
 };
 
 const IS_WIN = process.platform === 'win32';
 const IS_MAC = process.platform === 'darwin';
 const IS_CI = !!process.env.CI;
+const LOCAL_DIR = process.env.KCC_ELECTRON_DIR;
 const ELECTRON_BASE = path.resolve(__dirname, '..', 'node_modules', 'electron');
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -97,14 +98,12 @@ function downloadToFile(url, dest) {
 }
 
 function extractZip(zipPath, destDir) {
-    // Use PowerShell on Windows, unzip on Linux/macOS
-    if (process.platform === 'win32') {
-        execSync(
-            `powershell -NoProfile -Command "Expand-Archive -Force -Path '${zipPath}' -DestinationPath '${destDir}'"`,
-            { stdio: 'inherit' }
-        );
+    if (IS_WIN) {
+        // System32's bsdtar with relative paths: GNU tar can't read zips, Expand-Archive fails under PowerShell 7.6, and bsdtar reads arguments as ANSI
+        const cwd = path.dirname(zipPath);
+        execFileSync(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', path.basename(zipPath), '-C', path.relative(cwd, destDir)], { cwd, stdio: 'inherit' });
     } else {
-        execSync(`unzip -o "${zipPath}" -d "${destDir}"`, { stdio: 'inherit' });
+        execFileSync('unzip', ['-o', zipPath, '-d', destDir], { stdio: 'inherit' });
     }
 }
 
@@ -113,12 +112,13 @@ function extractZip(zipPath, destDir) {
 async function installTo(distDir, platform) {
     const force = process.argv.includes('--force');
     const patchedMarker = path.join(distDir, '.patched');
+    const exePath = path.join(distDir, platform.exe);
     const tempZip = path.join(ELECTRON_BASE, `_electron-patched-${platform.asset}`);
     const label = path.relative(path.resolve(__dirname, '..'), distDir);
 
     // Check if this exact asset is already installed.
     // The marker stores the asset filename to handle version changes.
-    if (!force && fs.existsSync(patchedMarker)) {
+    if (!force && fs.existsSync(patchedMarker) && fs.existsSync(exePath)) {
         const installed = fs.readFileSync(patchedMarker, 'utf8').trim();
         if (installed === platform.asset) {
             console.log(`  [${label}] ${platform.asset} already installed, skipping`);
@@ -127,14 +127,18 @@ async function installTo(distDir, platform) {
         console.log(`  [${label}] Installed: ${installed}, need: ${platform.asset}`);
     }
 
-    // Direct download from GitHub release
-    const url = `${GITHUB_BASE}/${REPO}/releases/download/${RELEASE_TAG}/${platform.asset}`;
-    console.log(`  [${label}] Asset URL: ${url}`);
-
-    // Download
-    await downloadToFile(url, tempZip);
-    const zipSize = (fs.statSync(tempZip).size / 1048576).toFixed(1);
-    console.log(`  [${label}] Downloaded: ${zipSize} MB`);
+    if (LOCAL_DIR) {
+        const localZip = path.join(LOCAL_DIR, platform.asset);
+        console.log(`  [${label}] Local asset: ${localZip}`);
+        fs.copyFileSync(localZip, tempZip);
+    } else {
+        // Direct download from GitHub release
+        const url = `${GITHUB_BASE}/${REPO}/releases/download/${RELEASE_TAG}/${platform.asset}`;
+        console.log(`  [${label}] Asset URL: ${url}`);
+        await downloadToFile(url, tempZip);
+        const zipSize = (fs.statSync(tempZip).size / 1048576).toFixed(1);
+        console.log(`  [${label}] Downloaded: ${zipSize} MB`);
+    }
 
     // Clear existing target dir and extract
     console.log(`  [${label}] Extracting...`);
@@ -142,10 +146,14 @@ async function installTo(distDir, platform) {
         fs.rmSync(distDir, { recursive: true, force: true });
     }
     fs.mkdirSync(distDir, { recursive: true });
-    extractZip(tempZip, distDir);
-
-    // Clean up temp zip
-    fs.unlinkSync(tempZip);
+    try {
+        extractZip(tempZip, distDir);
+    } finally {
+        fs.unlinkSync(tempZip);
+    }
+    if (!fs.existsSync(exePath)) {
+        throw new Error(`extracted ${platform.asset} but ${platform.exe} is missing`);
+    }
 
     // Write marker with asset name for future skip-check
     fs.writeFileSync(patchedMarker, platform.asset);
@@ -161,23 +169,15 @@ async function installTo(distDir, platform) {
 // ── Main ───────────────────────────────────────────────────────────────────
 
 async function main() {
-    if (IS_MAC) {
-        await installTo(path.join(ELECTRON_BASE, 'dist'), PLATFORMS.darwin);
-    } else if (IS_WIN) {
-        await installTo(path.join(ELECTRON_BASE, 'dist'), PLATFORMS.win32);
-    } else {
-        await installTo(path.join(ELECTRON_BASE, 'dist'), PLATFORMS.linux);
-        // CI builds Windows on a Windows runner, so only local Linux needs this
-        if (!IS_CI) await installTo(path.join(ELECTRON_BASE, 'dist-win'), PLATFORMS.win32);
-    }
+    const host = IS_WIN ? PLATFORMS.win32 : IS_MAC ? PLATFORMS.darwin : PLATFORMS.linux;
+    await installTo(path.join(ELECTRON_BASE, 'dist'), host);
 
     // Write path.txt so the electron package's lazy downloader (index.js)
     // considers the binary already installed and doesn't re-download stock.
-    let platformExe;
-    if (IS_WIN) platformExe = 'electron.exe';
-    else if (IS_MAC) platformExe = 'Electron.app/Contents/MacOS/Electron';
-    else platformExe = 'electron';
-    fs.writeFileSync(path.join(ELECTRON_BASE, 'path.txt'), platformExe);
+    fs.writeFileSync(path.join(ELECTRON_BASE, 'path.txt'), host.exe);
+
+    // CI builds Windows on a Windows runner, so only local Linux needs this
+    if (host === PLATFORMS.linux && !IS_CI) await installTo(path.join(ELECTRON_BASE, 'dist-win'), PLATFORMS.win32);
 }
 
 console.log('[KCC] Setting up patched Electron...');
@@ -188,12 +188,16 @@ main().then(() => {
     }
 }).catch((err) => {
     console.error('[KCC] Electron download failed:', err.message);
-    console.error('');
-    console.error('  Download the patched Electron manually from:');
-    console.error(`  ${GITHUB_BASE}/${REPO}/releases/tag/${RELEASE_TAG}`);
-    console.error('');
-    console.error(`  Win asset:   ${PLATFORMS.win32.asset}`);
-    console.error(`  Linux asset: ${PLATFORMS.linux.asset}`);
-    console.error(`  macOS asset: ${PLATFORMS.darwin.asset}`);
+    if (!LOCAL_DIR) {
+        console.error('');
+        console.error('  Download the patched Electron manually from:');
+        console.error(`  ${GITHUB_BASE}/${REPO}/releases/tag/${RELEASE_TAG}`);
+        console.error('');
+        console.error(`  Win asset:   ${PLATFORMS.win32.asset}`);
+        console.error(`  Linux asset: ${PLATFORMS.linux.asset}`);
+        console.error(`  macOS asset: ${PLATFORMS.darwin.asset}`);
+        console.error('');
+        console.error('  Or set KCC_ELECTRON_DIR to a folder holding the asset zip and re-run.');
+    }
     process.exit(1);
 });

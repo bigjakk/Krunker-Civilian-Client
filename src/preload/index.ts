@@ -1,8 +1,9 @@
-import { ipcRenderer } from 'electron';
+import { ipcRenderer, webFrame } from 'electron';
 import { fetchGame, loadMatchmakerLists } from './matchmaker';
 import type { MatchmakerConfig } from './matchmaker';
 import { hookSettings } from './settings-render';
 import { hookNativeImport } from './native-import';
+import { hookJoinLinks } from './join-links';
 import { initUserscripts } from './userscripts';
 import { initTranslator } from './translator';
 import { clampBrightness, installCompositorAnimFix, setDeathAnimBlock, setGameBrightness, setMenuTimer, setWatermark, showToast } from './utils';
@@ -24,6 +25,7 @@ import { initBanlog } from './banlog';
 import { installGameSocketTap } from './game-socket';
 import { installSkyHook } from './sky';
 import { installSoundHook, setHeadshotSoundMode } from './headshot-sound';
+import { disableHowlerAutoSuspend } from './howler-suspend';
 import { initTradeDing } from './trade-ding';
 import { initKccProtocol } from './protocol';
 import { initSuspectPing } from './kpd-call';
@@ -37,6 +39,16 @@ installGameSocketTap();
 
 // ── Sky override: wrap window.fetch before the map config request goes out ──
 installSkyHook();
+
+// ── Loading background: injected at document start so Krunker's spinner never paints first ──
+if (location.origin === 'https://krunker.io' && location.pathname === '/') {
+  try {
+    const loadingCss: string = ipcRenderer.sendSync('get-loading-screen-css');
+    if (loadingCss) webFrame.insertCSS(loadingCss);
+  } catch (err) {
+    _console.warn('[KCC] Loading background failed:', err);
+  }
+}
 
 // preventDefault on wheel events avoids Chromium 100+ pacing frame production to vsync during scroll gestures (FPS would tank from 1000+ to refresh rate). Skip when target is inside a real scrollable element so menus still scroll. krunker.io only: community.krunker.io scrolls the document.
 if (location.origin === 'https://krunker.io') window.addEventListener('wheel', (e: WheelEvent) => {
@@ -282,6 +294,7 @@ ipcRenderer.on('main_did-finish-load', () => {
     if (isGamePage) {
       setHeadshotSoundMode(gameConf?.headshotSound ?? 'off');
       installSoundHook();
+      disableHowlerAutoSuspend();
     }
 
     // ── Matchmaker map and mode lists (Krunker's live tables) ──
@@ -506,6 +519,7 @@ ipcRenderer.on('main_did-finish-load', () => {
     ) {
       clearInterval(pollInterval);
       _console.log('[KCC] Settings window found, hooking...');
+      hookJoinLinks();
       hookSettings();
       hookNativeImport();
     }

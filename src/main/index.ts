@@ -394,6 +394,13 @@ function getKeybinds(): Record<string, Keybind> {
   return cachedKeybinds;
 }
 
+// Separate async fn: preventDefault() must run while the input listener is still on the stack.
+async function joinFromClipboard(win: BrowserWindow): Promise<void> {
+  const text = await clipboard.readText();
+  if (isGameURL(text)) win.loadURL(text);
+  else electronLog.warn('[KCC] Join-from-clipboard: clipboard is not a krunker.io game URL');
+}
+
 // ── Debounced window state persistence ──
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -777,9 +784,7 @@ async function launchApp(): Promise<void> {
       }
       event.preventDefault();
     } else if (matchesKeybind(input, binds.joinFromClipboard)) {
-      const text = clipboard.readText();
-      if (isGameURL(text)) win.loadURL(text);
-      else electronLog.warn('[KCC] Join-from-clipboard: clipboard is not a krunker.io game URL');
+      void joinFromClipboard(win);
       event.preventDefault();
     } else if (matchesKeybind(input, binds.copyGameLink)) {
       clipboard.writeText(win.webContents.getURL());
@@ -910,12 +915,7 @@ async function launchApp(): Promise<void> {
       win.webContents.insertCSS(ALL_CLIENT_CSS),
     ];
 
-    const uiConf = config.get('ui');
     applyGameTheme();
-
-    // Inject loading screen background
-    const loadingCSS = getLoadingScreenCSS(uiConf?.loadingTheme || 'disabled', uiConf?.backgroundUrl || '', swapDir);
-    if (loadingCSS) cssInjections.push(win.webContents.insertCSS(loadingCSS));
 
     Promise.all(cssInjections).catch((err) => electronLog.warn('[KCC] CSS injection failed:', err));
 
@@ -1248,8 +1248,15 @@ async function launchApp(): Promise<void> {
       useImage: resolveSkyImage(uiConf?.skyImage || '', swapDir) !== null,
     };
   });
-  ipcMain.handle('get-loading-screen-css', (_e, loadingTheme: string, backgroundUrl: string) => {
-    return getLoadingScreenCSS(loadingTheme, backgroundUrl, swapDir);
+  // Sync IPC: always set returnValue or the page hangs. Reads an unsaved write too, since F5 can beat the 300 ms save.
+  ipcMain.on('get-loading-screen-css', (e) => {
+    try {
+      const uiConf = (pendingConfigWrites.get('ui') ?? config.get('ui')) as typeof DEFAULT_CONFIG.ui | undefined;
+      e.returnValue = getLoadingScreenCSS(uiConf?.loadingTheme || DEFAULT_CONFIG.ui.loadingTheme, uiConf?.backgroundUrl || '', swapDir);
+    } catch (err) {
+      electronLog.warn('[KCC] Loading background failed:', err);
+      e.returnValue = '';
+    }
   });
 
   // ── Changelog IPC handler (fetch release notes from GitHub) ──
@@ -1452,17 +1459,20 @@ async function launchApp(): Promise<void> {
   });
 
   // ── Alt manager IPC handlers (credentials encrypted via safeStorage) ──
-  const canEncrypt = safeStorage.isEncryptionAvailable();
-  if (!canEncrypt) electronLog.warn('[KCC] safeStorage encryption not available — account passwords will use base64 fallback');
-
-  function encryptString(plaintext: string): string {
-    if (canEncrypt) return safeStorage.encryptString(plaintext).toString('base64');
-    return Buffer.from(plaintext).toString('base64');
+  async function encryptString(plaintext: string): Promise<string> {
+    try {
+      return (await safeStorage.encryptStringAsync(plaintext)).toString('base64');
+    } catch (err) {
+      electronLog.warn('[KCC] safeStorage encryption failed — saving account credentials with base64 fallback:', err);
+      return Buffer.from(plaintext).toString('base64');
+    }
   }
 
-  function decryptString(encrypted: string): string {
-    if (canEncrypt) return safeStorage.decryptString(Buffer.from(encrypted, 'base64'));
-    return Buffer.from(encrypted, 'base64').toString();
+  async function decryptString(encrypted: string): Promise<string> {
+    const buf = Buffer.from(encrypted, 'base64');
+    // Base64-fallback values have no v1x key tag, and decryptStringAsync rejects them.
+    if (!/^v1\d/.test(buf.toString('latin1', 0, 3))) return buf.toString();
+    return (await safeStorage.decryptStringAsync(buf)).result;
   }
 
   ipcMain.handle('alt-list', () => {
@@ -1475,36 +1485,41 @@ async function launchApp(): Promise<void> {
   // rendered, both read by the renderer) to a saved account by matching the decrypted
   // username here in main. Lets us show each account's avatar without exposing
   // usernames to the renderer or hitting Krunker's (captcha-walled) profile API.
-  ipcMain.handle('alt-link-current', (_e, username: string, avatarUrl: string) => {
+  ipcMain.handle('alt-link-current', async (_e, username: string, avatarUrl: string) => {
     if (!username || !avatarUrl) return false;
     // Only accept https Krunker asset URLs — never arbitrary or data: URLs.
     try {
       const u = new URL(avatarUrl);
       if (u.protocol !== 'https:' || !isKrunkerHost(u.hostname)) return false;
     } catch { return false; }
-    const accounts = config.get('accounts') || [];
     const target = username.toLowerCase();
+    const matches = new Set<string>();
+    for (const acc of config.get('accounts') || []) {
+      try {
+        if ((await decryptString(acc.username)).toLowerCase() === target) matches.add(acc.username);
+      } catch { /* skip accounts that fail to decrypt */ }
+    }
+    // Re-read after the awaits so an account saved meanwhile isn't overwritten.
+    const accounts = config.get('accounts') || [];
     let changed = false;
     for (const acc of accounts) {
-      try {
-        if (decryptString(acc.username).toLowerCase() === target && acc.avatarUrl !== avatarUrl) {
-          acc.avatarUrl = avatarUrl;
-          changed = true;
-        }
-      } catch { /* skip accounts that fail to decrypt */ }
+      if (matches.has(acc.username) && acc.avatarUrl !== avatarUrl) {
+        acc.avatarUrl = avatarUrl;
+        changed = true;
+      }
     }
     if (changed) config.set('accounts', accounts);
     return changed;
   });
 
-  ipcMain.handle('alt-save', (_e, data: { label: string; username: string; password: string }) => {
+  ipcMain.handle('alt-save', async (_e, data: { label: string; username: string; password: string }) => {
     try {
-      const accounts = config.get('accounts') || [];
       const account: SavedAccount = {
         label: data.label,
-        username: encryptString(data.username),
-        password: encryptString(data.password),
+        username: await encryptString(data.username),
+        password: await encryptString(data.password),
       };
+      const accounts = config.get('accounts') || [];
       accounts.push(account);
       config.set('accounts', accounts);
       electronLog.log('[KCC] Saved alt account "' + data.label + '"');
@@ -1515,14 +1530,14 @@ async function launchApp(): Promise<void> {
     }
   });
 
-  ipcMain.handle('alt-get-credentials', (_e, index: number) => {
+  ipcMain.handle('alt-get-credentials', async (_e, index: number) => {
     const accounts = config.get('accounts') || [];
     if (index < 0 || index >= accounts.length) return null;
     const acc = accounts[index];
     try {
       return {
-        username: decryptString(acc.username),
-        password: decryptString(acc.password),
+        username: await decryptString(acc.username),
+        password: await decryptString(acc.password),
       };
     } catch (err) {
       electronLog.error('[KCC] Failed to decrypt account credentials:', err);

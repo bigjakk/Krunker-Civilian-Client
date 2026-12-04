@@ -4,6 +4,7 @@
 import { readdirSync, readFileSync } from 'fs';
 import { join, extname, basename } from 'path';
 import { electronLog } from './logger';
+import { KCC_LOADING_POSTER } from './loading-poster';
 
 export interface ThemeEntry {
     id: string;
@@ -59,6 +60,7 @@ const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
 export function listLoadingThemes(swapDir: string): LoadingThemeEntry[] {
     const entries: LoadingThemeEntry[] = [
         { id: 'disabled', label: 'Disabled (Default)' },
+        { id: 'builtin:poster', label: 'KCC Poster (Built-in)' },
         { id: 'swap:random', label: 'Random (from backgrounds/)' },
     ];
     const bgDir = join(swapDir, 'backgrounds');
@@ -106,14 +108,15 @@ export function getLoadingScreenCSS(loadingTheme: string, backgroundUrl: string,
     // Explicit URL takes priority
     if (backgroundUrl) {
         try {
-            new URL(backgroundUrl);
-            imageUrl = `url(${backgroundUrl})`;
+            imageUrl = `url(${JSON.stringify(new URL(backgroundUrl).href)})`;
         } catch { /* invalid URL — ignore */ }
     }
 
     if (!imageUrl && loadingTheme && loadingTheme !== 'disabled') {
         const bgDir = join(swapDir, 'backgrounds');
-        if (loadingTheme === 'swap:random') {
+        if (loadingTheme === 'builtin:poster') {
+            imageUrl = `url(${KCC_LOADING_POSTER})`;
+        } else if (loadingTheme === 'swap:random') {
             const files = getBackgroundFiles(swapDir);
             if (files.length > 0) {
                 const pick = files[Math.floor(Math.random() * files.length)];
@@ -132,17 +135,23 @@ export function getLoadingScreenCSS(loadingTheme: string, backgroundUrl: string,
 
     if (!imageUrl) return '';
 
+    // Krunker's load curtain, unstyled until its game-start fade: over the menu (10), under errors (100); hidden after the fade so animations stop, imageless on the error screen (e.g. game full)
     return `
-#instructionHolder[style^="display: block"] {
-    background-image: initial !important;
-}
-#instructionHolder {
+#instructionsFadeBG {
     background-image: ${imageUrl} !important;
     background-size: cover !important;
     background-position: center !important;
+    z-index: 99 !important;
 }
-#instructions {
-    display: block;
+#instructionsFadeBG:not([style]) {
+    pointer-events: auto;
+}
+#instructionsFadeBG[style] {
     visibility: hidden;
+    transition: opacity 0.7s ease-in-out, visibility 0s 0.7s;
+}
+#instructionsFadeBG:has(~ #instructionHolder.onError) {
+    background-image: none !important;
+    z-index: auto !important;
 }`;
 }

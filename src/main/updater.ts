@@ -72,7 +72,7 @@ function isAllowedRedirect(url: string): boolean {
   }
 }
 
-function versionLessThan(a: string, b: string): boolean {
+export function versionLessThan(a: string, b: string): boolean {
   const pa = a.split('.').map(Number);
   const pb = b.split('.').map(Number);
   const len = Math.max(pa.length, pb.length);
@@ -354,7 +354,8 @@ export function installUpdate(installerPath: string): void {
     app.quit();
     return;
   }
-  const child = spawn(installerPath, [], {
+  // --updated makes build/installer.nsh skip to the progress page and reopen the client.
+  const child = spawn(installerPath, ['--updated'], {
     detached: true,
     stdio: 'ignore',
   });

@@ -38,8 +38,9 @@ export function clampFrameCap(raw: unknown): number {
 /** Canonical set of valid `angleBackend` values per platform. The settings UI dropdown must stay in sync. */
 export function getValidAngleBackends(info: PlatformInfo): readonly string[] {
   if (info.isWindows) return ['default', 'gl', 'd3d11', 'd3d11on12'];
-  // macOS ANGLE has no Vulkan backend (Metal/GL only)
-  return info.isLinux ? ['default', 'gl', 'vulkan'] : ['default', 'gl'];
+  if (info.isLinux) return ['default', 'gl', 'vulkan'];
+  // Chromium 152+ allows only Metal on macOS: --use-angle=gl leaves the GPU process with no GL
+  return ['default'];
 }
 
 export function applyPlatformFlags(info: PlatformInfo, advanced: AppConfig['advanced'], performance: AppConfig['performance']): void {
@@ -53,7 +54,7 @@ export function applyPlatformFlags(info: PlatformInfo, advanced: AppConfig['adva
 
   // ── FPS uncap ──
   // disable-frame-rate-limit causes compositor CPU spin on Chromium 84+, starving
-  // input events. On Electron 43 (Chromium 150), this is fixed by a patch to
+  // input events. On Electron 45 (Chromium 156), this is fixed by a patch to
   // cc/scheduler/scheduler.cc in our custom Electron build.
   if (performance.fpsUnlocked) {
     app.commandLine.appendSwitch('disable-frame-rate-limit');
@@ -86,13 +87,19 @@ export function applyPlatformFlags(info: PlatformInfo, advanced: AppConfig['adva
   app.commandLine.appendSwitch('disable-background-timer-throttling');
   app.commandLine.appendSwitch('disable-renderer-backgrounding');
   app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
-  app.commandLine.appendSwitch('overscroll-history-navigation', '0');
   app.commandLine.appendSwitch('pull-to-refresh', '0');
   // WebGL is mandatory for Krunker — force it past any GPU blocklist.
   // On Chromium 134+ the blocklist is stricter and silently disables WebGL on many Linux GPUs.
   app.commandLine.appendSwitch('ignore-gpu-blocklist');
   // Dual-GPU laptops otherwise default to the integrated GPU unless the user sets a per-app preference
   if (performance.highPerformanceGpu) app.commandLine.appendSwitch('force-high-performance-gpu');
+
+  // ── Custom Electron patch switches ──
+  // Opt-in patches in the custom Electron build; a name for another OS is ignored.
+  enableFeatures(
+    'KccNoPointerLockEscCooldown', 'KccSkipCanvasPerfSampling', 'KccCacheVsyncInterval',
+    'KccMacFineGpuBackpressure', 'KccAudioParamCoalesce', 'KccFrameCapPreciseRelease',
+  );
 
   // ── ANGLE backend ──
   // 'default' means platform default: D3D11 on Windows, no override on Linux
@@ -125,7 +132,7 @@ export function applyPlatformFlags(info: PlatformInfo, advanced: AppConfig['adva
   }
 
   // ── Remove useless features ──
-  // Pruned to switches that exist in Electron 43 — chrome-layer switches (print
+  // Pruned to switches that exist in Electron 45 — chrome-layer switches (print
   // preview, component update, metrics, hyperlink pings) are not compiled into
   // Electron and never had any effect.
   if (advanced.removeUselessFeatures) {

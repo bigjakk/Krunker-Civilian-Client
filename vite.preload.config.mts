@@ -6,7 +6,7 @@ const isProd = process.env.NODE_ENV === 'production' || !process.argv.includes('
 export default defineConfig({
   build: {
     lib: {
-      entry: resolve(__dirname, 'src/preload/index.ts'),
+      entry: resolve(import.meta.dirname, 'src/preload/index.ts'),
       formats: ['cjs'],
       fileName: () => 'index.js',
     },
