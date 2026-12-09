@@ -14,6 +14,7 @@ import {
   createInfoRow, createRowShell, createSelect, makeButton, onSettingChanged,
   createGroup, createColorRow,
 } from './settings-controls';
+import { clampTintStrength, normalizeTintColor, setColorTint } from './color-tint';
 import { setClassicSocial, startHidePopups, stopHidePopups } from './menu-tweaks';
 import { setClientStatsItem } from './client-stats';
 import { updateSocialMusicConfig } from './social-music';
@@ -789,6 +790,29 @@ export function buildAppearanceSection(body: HTMLElement, gameConf: any, uiConfR
     min: BRIGHTNESS_MIN, max: BRIGHTNESS_MAX, step: 5, value: clampBrightness(ui.gameBrightness), instant: true,
     onChange: (v) => { ui.gameBrightness = v; saveUI(); setGameBrightness(v); },
   }));
+
+  const tintColorRow = createColorRow({
+    label: 'Tint Color',
+    desc: 'The color used by Color Tint. White changes nothing, and darker colors also darken the view',
+    value: normalizeTintColor(ui.colorTint),
+    defaultValue: DEFAULT_CONFIG.ui.colorTint,
+    instant: true,
+    onInput: (v) => setColorTint(v, clampTintStrength(ui.colorTintStrength)),
+    onChange: (v) => { ui.colorTint = v; saveUI(); setColorTint(v, clampTintStrength(ui.colorTintStrength)); },
+  });
+
+  viewGroup.appendChild(createNumberRow({
+    label: 'Color Tint',
+    desc: 'Multiply the 3D game view by the Tint Color. 0 is off. The HUD, nametags and menus are unaffected',
+    min: 0, max: 100, step: 5, value: clampTintStrength(ui.colorTintStrength), instant: true,
+    onChange: (v) => {
+      ui.colorTintStrength = v; saveUI();
+      setColorTint(normalizeTintColor(ui.colorTint), v);
+      tintColorRow.classList.toggle('kcc-row-dim', v === 0);
+    },
+  }));
+  tintColorRow.classList.toggle('kcc-row-dim', clampTintStrength(ui.colorTintStrength) === 0);
+  viewGroup.appendChild(tintColorRow);
 
   viewGroup.appendChild(createToggleRow({
     label: 'Hide Bunny NPCs',

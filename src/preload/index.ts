@@ -7,6 +7,7 @@ import { hookJoinLinks } from './join-links';
 import { initUserscripts } from './userscripts';
 import { initTranslator } from './translator';
 import { clampBrightness, installCompositorAnimFix, setDeathAnimBlock, setGameBrightness, setMenuTimer, setWatermark, showToast } from './utils';
+import { clampTintStrength, normalizeTintColor, setColorTint } from './color-tint';
 import { initChat } from './chat';
 import { initHPCounter, initRankProgress } from './competitive';
 import { initKeystrokes } from './keystrokes';
@@ -230,6 +231,7 @@ ipcRenderer.on('main_did-finish-load', () => {
     if (uiConf?.deathscreenAnimation) setDeathAnimBlock(true);
     setFontMetricsFix(uiConf?.fixSquishedText ?? true);
     if (isGamePage) setGameBrightness(clampBrightness(uiConf?.gameBrightness));
+    if (isGamePage) setColorTint(normalizeTintColor(uiConf?.colorTint), clampTintStrength(uiConf?.colorTintStrength));
     if (uiConf?.hideMenuPopups) startHidePopups();
     if (uiConf?.menuTimer ?? true) setMenuTimer(true);
     if (isGamePage && uiConf?.classicSocial) setClassicSocial(true);

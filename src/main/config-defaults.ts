@@ -141,6 +141,8 @@ export interface AppConfig {
     deathscreenAnimation: boolean;
     fixSquishedText: boolean;
     gameBrightness: number;
+    colorTint: string;
+    colorTintStrength: number;
     hideMenuPopups: boolean;
     menuTimer: boolean;
     watermark: boolean;
@@ -300,6 +302,8 @@ export const DEFAULT_CONFIG: AppConfig = {
     deathscreenAnimation: true,
     fixSquishedText: true,
     gameBrightness: 100,
+    colorTint: '#7169fb',
+    colorTintStrength: 0,
     hideMenuPopups: false,
     menuTimer: true,
     watermark: true,
