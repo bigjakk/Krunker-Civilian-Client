@@ -170,10 +170,8 @@ export function buildGameSection(
     ipcRenderer.invoke('set-config', 'ui', ui);
   }
 
-  const inputGroup = createGroup(body, 'Input & HUD');
-
   if (bag.isWindows) {
-    inputGroup.appendChild(createToggleRow({
+    createGroup(body, 'Input').appendChild(createToggleRow({
       label: 'Raw Input',
       desc: 'Bypass OS mouse acceleration for direct 1:1 sensor input (Windows only)',
       checked: game.rawInput ?? true, refreshOnly: true,
@@ -181,14 +179,16 @@ export function buildGameSection(
     }));
   }
 
-  inputGroup.appendChild(createToggleRow({
+  const hudGroup = createGroup(body, 'HUD');
+
+  hudGroup.appendChild(createToggleRow({
     label: 'Show Ping in Player List',
     desc: 'Replace the ping icon with numeric millisecond values in the player list',
     checked: game.showPing ?? true, refreshOnly: true,
     onChange: (v) => { game.showPing = v; saveGame(); },
   }));
 
-  inputGroup.appendChild(createToggleRow({
+  hudGroup.appendChild(createToggleRow({
     label: 'Suspect Ping on KPD Calls',
     desc: 'Show the suspect ping alongside your own while spectating on a KPD call',
     checked: game.suspectPing ?? true, instant: true,
@@ -198,7 +198,7 @@ export function buildGameSection(
     },
   }));
 
-  inputGroup.appendChild(createToggleRow({
+  hudGroup.appendChild(createToggleRow({
     label: 'Direct Server Ping',
     desc: 'Replace Krunker\'s ping with a TCP round-trip measurement to the game server',
     checked: ui.directServerPing ?? false, refreshOnly: true,
@@ -212,7 +212,7 @@ export function buildGameSection(
   }).row;
   const syncHpPosRow = (): void => { hpPosRow.classList.toggle('kcc-row-hidden', !(game.hpEnemyCounter ?? true)); };
 
-  inputGroup.appendChild(createToggleRow({
+  hudGroup.appendChild(createToggleRow({
     label: 'Hardpoint Enemy Counter',
     desc: 'Show enemy capture points in Hardpoint mode',
     checked: game.hpEnemyCounter ?? true, refreshOnly: true,
@@ -221,10 +221,12 @@ export function buildGameSection(
       if (v) initHPCounter(); else destroyHPCounter();
     },
   }));
-  inputGroup.appendChild(hpPosRow);
+  hudGroup.appendChild(hpPosRow);
   syncHpPosRow();
 
-  inputGroup.appendChild(createSelectRow({
+  const soundGroup = createGroup(body, 'Sounds');
+
+  soundGroup.appendChild(createSelectRow({
     label: 'Headshot Sound',
     desc: 'Play the headshot hit sound on every kill, or on every hit. Also applies to a resource-swapped custom headshot sound.',
     options: [
@@ -234,6 +236,83 @@ export function buildGameSection(
     ],
     value: game.headshotSound ?? 'off', instant: true,
     onChange: (v) => { game.headshotSound = v as HeadshotSoundMode; saveGame(); setHeadshotSoundMode(v as HeadshotSoundMode); },
+  }));
+
+  // ── Menu Music ──
+  const musicGroup = createGroup(body, 'Menu Music');
+
+  const applyMusic = (): void => {
+    saveUI();
+    updateSocialMusicConfig({
+      source: ui.socialMusic || '',
+      volume: ui.socialMusicVolume ?? 40,
+      onSocial: ui.socialMusicOnSocial ?? DEFAULT_CONFIG.ui.socialMusicOnSocial,
+      onMarket: ui.socialMusicOnMarket ?? DEFAULT_CONFIG.ui.socialMusicOnMarket,
+    });
+  };
+
+  musicGroup.appendChild(createToggleRow({
+    label: 'Play in Social Hub',
+    desc: 'Loop the music while the social hub is open',
+    checked: ui.socialMusicOnSocial ?? DEFAULT_CONFIG.ui.socialMusicOnSocial,
+    instant: true,
+    onChange: (v) => { ui.socialMusicOnSocial = v; applyMusic(); },
+  }));
+
+  musicGroup.appendChild(createToggleRow({
+    label: 'Play in Market',
+    desc: 'Loop the music while the Market & Trading menu is open',
+    checked: ui.socialMusicOnMarket ?? DEFAULT_CONFIG.ui.socialMusicOnMarket,
+    instant: true,
+    onChange: (v) => { ui.socialMusicOnMarket = v; applyMusic(); },
+  }));
+
+  const musicR = createTextRow({
+    label: 'Music Source',
+    desc: 'Loops while an enabled menu (above) is open, and fades out when you close it. Use a direct audio file link ending in .mp3, .ogg, or .wav — page links (Pixabay, YouTube, etc.) will not work. The easiest way is to download the file and pick it with the browse button (local files must be under 30 MB). Leave blank to disable.',
+    value: ui.socialMusic || '',
+    placeholder: 'https://example.com/track.mp3  or  C:\\path\\to\\file.mp3',
+    onChange: (v) => { ui.socialMusic = v; applyMusic(); },
+  });
+  const musicInput = musicR.input;
+  const musicControl = musicR.row.querySelector('.kcc-row-control') as HTMLElement;
+  musicControl.appendChild(makeButton({ icon: 'folder_open', title: 'Browse for Audio File', onClick: async () => {
+    const path: string = await ipcRenderer.invoke('pick-audio-file');
+    if (path) { musicInput.value = path; ui.socialMusic = path; applyMusic(); }
+  } }));
+
+  stopMusicPreview(); // this panel is rebuilt on every open
+  const resetMusicBtn = (failed?: boolean): void => {
+    stopMusicPreview();
+    musicPlayBtn.innerHTML = '<span class="material-icons">play_arrow</span>';
+    if (failed) showToast('Couldn\'t load that music. Use a direct audio file link (.mp3/.ogg/.wav) or download it and pick the file — page links won\'t work.');
+  };
+  const musicPlayBtn = makeButton({ icon: 'play_arrow', title: 'Preview Music', onClick: async () => {
+    if (musicPreview) { resetMusicBtn(); return; }
+    const src = (await ipcRenderer.invoke('resolve-social-music', musicInput.value.trim())) as SocialMusicSource;
+    let url = '';
+    if (src && 'url' in src) {
+      url = src.url;
+    } else if (src && 'bytes' in src) {
+      musicPreviewUrl = URL.createObjectURL(new Blob([src.bytes as unknown as BlobPart], { type: src.mime }));
+      url = musicPreviewUrl;
+    }
+    if (!url) { resetMusicBtn(true); return; }
+    musicPreview = new Audio(url);
+    musicPreview.volume = Math.min(1, Math.max(0, (ui.socialMusicVolume ?? 40) / 100));
+    musicPlayBtn.innerHTML = '<span class="material-icons">stop</span>';
+    musicPreview.onended = () => resetMusicBtn();
+    musicPreview.onerror = () => resetMusicBtn(true);
+    musicPreview.play().catch(() => resetMusicBtn(true));
+  } });
+  musicControl.appendChild(musicPlayBtn);
+  musicGroup.appendChild(musicR.row);
+
+  musicGroup.appendChild(createNumberRow({
+    label: 'Music Volume',
+    desc: 'Playback volume (0-100)',
+    min: 0, max: 100, value: ui.socialMusicVolume ?? 40, instant: true,
+    onChange: (v) => { ui.socialMusicVolume = v; applyMusic(); },
   }));
 
   const tdSettings = () => ({
@@ -312,70 +391,6 @@ export function buildGameSection(
   }));
 
   syncTdRows();
-
-  const worldGroup = createGroup(body, 'World');
-
-  worldGroup.appendChild(createToggleRow({
-    label: 'Hide Bunny NPCs',
-    desc: 'Block the bunny NPC models that spawn in public matches',
-    checked: game.hideBunnies ?? false, refreshOnly: true,
-    onChange: (v) => { game.hideBunnies = v; saveGame(); },
-  }));
-
-  worldGroup.appendChild(createToggleRow({
-    label: 'Hide Turf War Banners',
-    desc: 'Block the clan banner decorations placed on official maps by Turf Wars',
-    checked: game.hideTurfBanners ?? false, refreshOnly: true,
-    onChange: (v) => { game.hideTurfBanners = v; saveGame(); },
-  }));
-
-  worldGroup.appendChild(createToggleRow({
-    label: 'Block Death Screen Animation',
-    desc: 'Disable the slide-in animation on the death screen',
-    checked: ui.deathscreenAnimation, instant: true,
-    onChange: (v) => { ui.deathscreenAnimation = v; saveUI(); setDeathAnimBlock(v); },
-  }));
-
-  worldGroup.appendChild(createNumberRow({
-    label: 'Game Brightness',
-    desc: 'Dim or brighten the 3D game view. The HUD, nametags and menus are unaffected',
-    min: BRIGHTNESS_MIN, max: BRIGHTNESS_MAX, step: 5, value: clampBrightness(ui.gameBrightness), instant: true,
-    onChange: (v) => { ui.gameBrightness = v; saveUI(); setGameBrightness(v); },
-  }));
-
-  const menuGroup = createGroup(body, 'Menu');
-
-  menuGroup.appendChild(createToggleRow({
-    label: 'Hide Menu Popups',
-    desc: 'Hide promotional notifications, offers, and streams on the main menu',
-    checked: ui.hideMenuPopups, instant: true,
-    onChange: (v) => {
-      ui.hideMenuPopups = v; saveUI();
-      if (v) startHidePopups(); else stopHidePopups();
-    },
-  }));
-
-  menuGroup.appendChild(createToggleRow({
-    label: 'Menu Timer',
-    desc: 'Show the game/spectate timer on the menu screen. Drag it to move it; double-click to reset',
-    checked: ui.menuTimer ?? true, instant: true,
-    onChange: (v) => { ui.menuTimer = v; saveUI(); setMenuTimer(v); },
-  }));
-
-  menuGroup.appendChild(createToggleRow({
-    label: 'KCC Watermark',
-    desc: 'Show the KCC version watermark in-game and on the menu, and the brand header in this menu and the ranked queue',
-    checked: ui.watermark ?? true, instant: true,
-    onChange: (v) => {
-      ui.watermark = v; saveUI(); setWatermark(v);
-      const brandHeader = document.querySelector('.kcc-settings .kcc-header') as HTMLElement | null;
-      if (brandHeader) brandHeader.style.display = v ? '' : 'none';
-    },
-  }));
-
-  if (ui.deathscreenAnimation) setDeathAnimBlock(true);
-  if (ui.menuTimer ?? true) setMenuTimer(true);
-  if (ui.hideMenuPopups) startHidePopups();
 }
 
 export function buildKeystrokesRows(body: HTMLElement): void {
@@ -655,13 +670,7 @@ export function buildPerformanceSection(
   }));
 }
 
-export function buildSwapperSection(body: HTMLElement, uiConfRaw: any): void {
-  const ui = uiConfRaw;
-
-  function saveUI(): void {
-    ipcRenderer.invoke('set-config', 'ui', ui);
-  }
-
+export function buildSwapperSection(body: HTMLElement): void {
   // Above everything else: this is where people land when their swaps don't load
   const misplacedHolder = document.createElement('div');
   body.appendChild(misplacedHolder);
@@ -701,6 +710,99 @@ export function buildSwapperSection(body: HTMLElement, uiConfRaw: any): void {
     });
   };
   renderMisplaced();
+}
+
+export function buildAppearanceSection(body: HTMLElement, gameConf: any, uiConfRaw: any, ncConf: any): void {
+  const game = gameConf;
+  const ui = uiConfRaw;
+
+  function saveGame(): void {
+    ipcRenderer.invoke('set-config', 'game', game);
+  }
+  function saveUI(): void {
+    ipcRenderer.invoke('set-config', 'ui', ui);
+  }
+
+  const themeGroup = createGroup(body, 'Theme');
+
+  // ── CSS Theme selector (populated from swapper/themes/) ──
+  const themeRowR = createRowShell('CSS Theme', 'Drop .css files into swapper/themes/, then pick one here');
+  const themeSelect = createSelect([{ value: 'disabled', label: 'Loading...' }], 'disabled');
+  themeRowR.control.appendChild(themeSelect);
+  themeRowR.control.appendChild(makeButton({ icon: 'folder', title: 'Open Themes Folder', onClick: () => ipcRenderer.invoke('open-themes-folder') }));
+  themeGroup.appendChild(themeRowR.row);
+
+  ipcRenderer.invoke('list-themes').then((themes: Array<{ id: string; label: string }>) => {
+    themeSelect.innerHTML = '';
+    for (const t of themes) {
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      opt.textContent = themes.length === 1 ? 'Disabled (no .css files in themes/)' : t.label;
+      if (t.id === ui.cssTheme) opt.selected = true;
+      themeSelect.appendChild(opt);
+    }
+  });
+
+  themeSelect.addEventListener('change', () => {
+    ui.cssTheme = themeSelect.value;
+    saveUI();
+  });
+
+  // ── Social CSS Theme selector (populated from swapper/socialthemes/) ──
+  const socialThemeRowR = createRowShell('Social CSS Theme', 'CSS theme for social/hub tabs — drop .css files into swapper/socialthemes/, then pick one here');
+  const socialThemeSelect = createSelect([{ value: 'disabled', label: 'Loading...' }], 'disabled');
+  socialThemeRowR.control.appendChild(socialThemeSelect);
+  socialThemeRowR.control.appendChild(makeButton({ icon: 'folder', title: 'Open Social Themes Folder', onClick: () => ipcRenderer.invoke('open-social-themes-folder') }));
+  themeGroup.appendChild(socialThemeRowR.row);
+
+  ipcRenderer.invoke('list-social-themes').then((themes: Array<{ id: string; label: string }>) => {
+    socialThemeSelect.innerHTML = '';
+    for (const t of themes) {
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      opt.textContent = themes.length === 1 ? 'Disabled (no .css files in socialthemes/)' : t.label;
+      if (t.id === ui.socialCssTheme) opt.selected = true;
+      socialThemeSelect.appendChild(opt);
+    }
+  });
+
+  // Applies live to open tabs — no refresh needed
+  socialThemeSelect.addEventListener('change', () => {
+    ui.socialCssTheme = socialThemeSelect.value;
+    saveUI();
+  });
+
+  if (FONT_FIX_SUPPORTED) {
+    themeGroup.appendChild(createToggleRow({
+      label: 'Fix Squished Text',
+      desc: "Use the line spacing Krunker's font gets on Windows, so the tops of letters aren't cut off and lines don't crowd together. Also stops the font being drawn fake-bold",
+      checked: ui.fixSquishedText ?? true, instant: true,
+      onChange: (v) => { ui.fixSquishedText = v; saveUI(); setFontMetricsFix(v); },
+    }));
+  }
+
+  const viewGroup = createGroup(body, 'Game View');
+
+  viewGroup.appendChild(createNumberRow({
+    label: 'Game Brightness',
+    desc: 'Dim or brighten the 3D game view. The HUD, nametags and menus are unaffected',
+    min: BRIGHTNESS_MIN, max: BRIGHTNESS_MAX, step: 5, value: clampBrightness(ui.gameBrightness), instant: true,
+    onChange: (v) => { ui.gameBrightness = v; saveUI(); setGameBrightness(v); },
+  }));
+
+  viewGroup.appendChild(createToggleRow({
+    label: 'Hide Bunny NPCs',
+    desc: 'Block the bunny NPC models that spawn in public matches',
+    checked: game.hideBunnies ?? false, refreshOnly: true,
+    onChange: (v) => { game.hideBunnies = v; saveGame(); },
+  }));
+
+  viewGroup.appendChild(createToggleRow({
+    label: 'Hide Turf War Banners',
+    desc: 'Block the clan banner decorations placed on official maps by Turf Wars',
+    checked: game.hideTurfBanners ?? false, refreshOnly: true,
+    onChange: (v) => { game.hideTurfBanners = v; saveGame(); },
+  }));
 
   // ── Sky ──
   // Applies on the next map load; the map being played is already built.
@@ -779,72 +881,47 @@ export function buildSwapperSection(body: HTMLElement, uiConfRaw: any): void {
     saveUI();
     onSettingChanged('refresh');
   });
-}
 
-export function buildAppearanceSection(body: HTMLElement, uiConfRaw: any, ncConf: any): void {
-  const ui = uiConfRaw;
+  const menuGroup = createGroup(body, 'Menu & HUD');
 
-  function saveUI(): void {
-    ipcRenderer.invoke('set-config', 'ui', ui);
-  }
+  menuGroup.appendChild(createToggleRow({
+    label: 'Hide Menu Popups',
+    desc: 'Hide promotional notifications, offers, and streams on the main menu',
+    checked: ui.hideMenuPopups, instant: true,
+    onChange: (v) => {
+      ui.hideMenuPopups = v; saveUI();
+      if (v) startHidePopups(); else stopHidePopups();
+    },
+  }));
 
-  const themeGroup = createGroup(body, 'Theme');
+  menuGroup.appendChild(createToggleRow({
+    label: 'Menu Timer',
+    desc: 'Show the game/spectate timer on the menu screen. Drag it to move it; double-click to reset',
+    checked: ui.menuTimer ?? true, instant: true,
+    onChange: (v) => { ui.menuTimer = v; saveUI(); setMenuTimer(v); },
+  }));
 
-  // ── CSS Theme selector (populated from swapper/themes/) ──
-  const themeRowR = createRowShell('CSS Theme', 'Drop .css files into swapper/themes/, then pick one here');
-  const themeSelect = createSelect([{ value: 'disabled', label: 'Loading...' }], 'disabled');
-  themeRowR.control.appendChild(themeSelect);
-  themeRowR.control.appendChild(makeButton({ icon: 'folder', title: 'Open Themes Folder', onClick: () => ipcRenderer.invoke('open-themes-folder') }));
-  themeGroup.appendChild(themeRowR.row);
+  menuGroup.appendChild(createToggleRow({
+    label: 'KCC Watermark',
+    desc: 'Show the KCC version watermark in-game and on the menu, and the brand header in this menu and the ranked queue',
+    checked: ui.watermark ?? true, instant: true,
+    onChange: (v) => {
+      ui.watermark = v; saveUI(); setWatermark(v);
+      const brandHeader = document.querySelector('.kcc-settings .kcc-header') as HTMLElement | null;
+      if (brandHeader) brandHeader.style.display = v ? '' : 'none';
+    },
+  }));
 
-  ipcRenderer.invoke('list-themes').then((themes: Array<{ id: string; label: string }>) => {
-    themeSelect.innerHTML = '';
-    for (const t of themes) {
-      const opt = document.createElement('option');
-      opt.value = t.id;
-      opt.textContent = themes.length === 1 ? 'Disabled (no .css files in themes/)' : t.label;
-      if (t.id === ui.cssTheme) opt.selected = true;
-      themeSelect.appendChild(opt);
-    }
-  });
+  menuGroup.appendChild(createToggleRow({
+    label: 'Block Death Screen Animation',
+    desc: 'Disable the slide-in animation on the death screen',
+    checked: ui.deathscreenAnimation, instant: true,
+    onChange: (v) => { ui.deathscreenAnimation = v; saveUI(); setDeathAnimBlock(v); },
+  }));
 
-  themeSelect.addEventListener('change', () => {
-    ui.cssTheme = themeSelect.value;
-    saveUI();
-  });
-
-  // ── Social CSS Theme selector (populated from swapper/socialthemes/) ──
-  const socialThemeRowR = createRowShell('Social CSS Theme', 'CSS theme for social/hub tabs — drop .css files into swapper/socialthemes/, then pick one here');
-  const socialThemeSelect = createSelect([{ value: 'disabled', label: 'Loading...' }], 'disabled');
-  socialThemeRowR.control.appendChild(socialThemeSelect);
-  socialThemeRowR.control.appendChild(makeButton({ icon: 'folder', title: 'Open Social Themes Folder', onClick: () => ipcRenderer.invoke('open-social-themes-folder') }));
-  themeGroup.appendChild(socialThemeRowR.row);
-
-  ipcRenderer.invoke('list-social-themes').then((themes: Array<{ id: string; label: string }>) => {
-    socialThemeSelect.innerHTML = '';
-    for (const t of themes) {
-      const opt = document.createElement('option');
-      opt.value = t.id;
-      opt.textContent = themes.length === 1 ? 'Disabled (no .css files in socialthemes/)' : t.label;
-      if (t.id === ui.socialCssTheme) opt.selected = true;
-      socialThemeSelect.appendChild(opt);
-    }
-  });
-
-  // Applies live to open tabs — no refresh needed
-  socialThemeSelect.addEventListener('change', () => {
-    ui.socialCssTheme = socialThemeSelect.value;
-    saveUI();
-  });
-
-  if (FONT_FIX_SUPPORTED) {
-    themeGroup.appendChild(createToggleRow({
-      label: 'Fix Squished Text',
-      desc: "Use the line spacing Krunker's font gets on Windows, so the tops of letters aren't cut off and lines don't crowd together. Also stops the font being drawn fake-bold",
-      checked: ui.fixSquishedText ?? true, instant: true,
-      onChange: (v) => { ui.fixSquishedText = v; saveUI(); setFontMetricsFix(v); },
-    }));
-  }
+  if (ui.deathscreenAnimation) setDeathAnimBlock(true);
+  if (ui.menuTimer ?? true) setMenuTimer(true);
+  if (ui.hideMenuPopups) startHidePopups();
 
   const sc = statCounterConfig(ncConf);
   const statGroup = createGroup(body, 'Stat Counters');
@@ -930,83 +1007,6 @@ export function buildAppearanceSection(body: HTMLElement, uiConfRaw: any, ncConf
   }).row);
 
   syncStatRows();
-
-  // ── Menu Music ──
-  const musicGroup = createGroup(body, 'Menu Music');
-
-  const applyMusic = (): void => {
-    saveUI();
-    updateSocialMusicConfig({
-      source: ui.socialMusic || '',
-      volume: ui.socialMusicVolume ?? 40,
-      onSocial: ui.socialMusicOnSocial ?? DEFAULT_CONFIG.ui.socialMusicOnSocial,
-      onMarket: ui.socialMusicOnMarket ?? DEFAULT_CONFIG.ui.socialMusicOnMarket,
-    });
-  };
-
-  musicGroup.appendChild(createToggleRow({
-    label: 'Play in Social Hub',
-    desc: 'Loop the music while the social hub is open',
-    checked: ui.socialMusicOnSocial ?? DEFAULT_CONFIG.ui.socialMusicOnSocial,
-    instant: true,
-    onChange: (v) => { ui.socialMusicOnSocial = v; applyMusic(); },
-  }));
-
-  musicGroup.appendChild(createToggleRow({
-    label: 'Play in Market',
-    desc: 'Loop the music while the Market & Trading menu is open',
-    checked: ui.socialMusicOnMarket ?? DEFAULT_CONFIG.ui.socialMusicOnMarket,
-    instant: true,
-    onChange: (v) => { ui.socialMusicOnMarket = v; applyMusic(); },
-  }));
-
-  const musicR = createTextRow({
-    label: 'Music Source',
-    desc: 'Loops while an enabled menu (above) is open, and fades out when you close it. Use a direct audio file link ending in .mp3, .ogg, or .wav — page links (Pixabay, YouTube, etc.) will not work. The easiest way is to download the file and pick it with the browse button (local files must be under 30 MB). Leave blank to disable.',
-    value: ui.socialMusic || '',
-    placeholder: 'https://example.com/track.mp3  or  C:\\path\\to\\file.mp3',
-    onChange: (v) => { ui.socialMusic = v; applyMusic(); },
-  });
-  const musicInput = musicR.input;
-  const musicControl = musicR.row.querySelector('.kcc-row-control') as HTMLElement;
-  musicControl.appendChild(makeButton({ icon: 'folder_open', title: 'Browse for Audio File', onClick: async () => {
-    const path: string = await ipcRenderer.invoke('pick-audio-file');
-    if (path) { musicInput.value = path; ui.socialMusic = path; applyMusic(); }
-  } }));
-
-  stopMusicPreview(); // this panel is rebuilt on every open
-  const resetMusicBtn = (failed?: boolean): void => {
-    stopMusicPreview();
-    musicPlayBtn.innerHTML = '<span class="material-icons">play_arrow</span>';
-    if (failed) showToast('Couldn\'t load that music. Use a direct audio file link (.mp3/.ogg/.wav) or download it and pick the file — page links won\'t work.');
-  };
-  const musicPlayBtn = makeButton({ icon: 'play_arrow', title: 'Preview Music', onClick: async () => {
-    if (musicPreview) { resetMusicBtn(); return; }
-    const src = (await ipcRenderer.invoke('resolve-social-music', musicInput.value.trim())) as SocialMusicSource;
-    let url = '';
-    if (src && 'url' in src) {
-      url = src.url;
-    } else if (src && 'bytes' in src) {
-      musicPreviewUrl = URL.createObjectURL(new Blob([src.bytes as unknown as BlobPart], { type: src.mime }));
-      url = musicPreviewUrl;
-    }
-    if (!url) { resetMusicBtn(true); return; }
-    musicPreview = new Audio(url);
-    musicPreview.volume = Math.min(1, Math.max(0, (ui.socialMusicVolume ?? 40) / 100));
-    musicPlayBtn.innerHTML = '<span class="material-icons">stop</span>';
-    musicPreview.onended = () => resetMusicBtn();
-    musicPreview.onerror = () => resetMusicBtn(true);
-    musicPreview.play().catch(() => resetMusicBtn(true));
-  } });
-  musicControl.appendChild(musicPlayBtn);
-  musicGroup.appendChild(musicR.row);
-
-  musicGroup.appendChild(createNumberRow({
-    label: 'Music Volume',
-    desc: 'Playback volume (0-100)',
-    min: 0, max: 100, value: ui.socialMusicVolume ?? 40, instant: true,
-    onChange: (v) => { ui.socialMusicVolume = v; applyMusic(); },
-  }));
 
   const loadingGroup = createGroup(body, 'Loading Screen');
 
