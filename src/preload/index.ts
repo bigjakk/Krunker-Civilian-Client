@@ -27,6 +27,7 @@ import { installGameSocketTap } from './game-socket';
 import { installSkyHook } from './sky';
 import { installSoundHook, setHeadshotSoundMode } from './headshot-sound';
 import { disableHowlerAutoSuspend } from './howler-suspend';
+import { installMicFallback } from './mic-fallback';
 import { initTradeDing } from './trade-ding';
 import { initKccProtocol } from './protocol';
 import { initSuspectPing } from './kpd-call';
@@ -298,6 +299,9 @@ ipcRenderer.on('main_did-finish-load', () => {
       installSoundHook();
       disableHowlerAutoSuspend();
     }
+
+    // ── Voice chat: use the default mic when the saved one is gone ──
+    if (isGamePage) installMicFallback();
 
     // ── Matchmaker map and mode lists (Krunker's live tables) ──
     if (isGamePage) loadMatchmakerLists();
