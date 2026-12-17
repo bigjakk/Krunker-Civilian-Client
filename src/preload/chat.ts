@@ -64,11 +64,16 @@ const MERGE_CSS = '#chatList > * { display: block !important; }';
 
 // :not(.onSpect) keeps the input for spectators; the transitions sit on the
 // in-game rules so leaving the game snaps — updateChatClamp measures on onMenu.
+// A live mic reveals the box too, since Krunker's mic indicator sits in it.
+// Perf: the list slides by transform (no layout), and :has() stays off
+// #chatHolder so it never walks the chat history.
 const AUTOHIDE_CSS = `
 #uiBase.onGame:not(.onSpect) #chatInputHolder { opacity: 0; transform: translateY(50px); transition: opacity .2s ease-in-out, transform .2s ease-in-out; }
-#uiBase.onGame:not(.onSpect) #chatList { margin-bottom: -50px; transition: margin-bottom .2s ease-in-out; }
-#uiBase.onGame:not(.onSpect) #chatHolder:focus-within #chatInputHolder { opacity: 1; transform: translateY(0); }
-#uiBase.onGame:not(.onSpect) #chatHolder:focus-within #chatList { margin-bottom: 0; }
+#uiBase.onGame:not(.onSpect) #chatList { transform: translateY(50px); transition: transform .2s ease-in-out; }
+#uiBase.onGame:not(.onSpect) #chatHolder:focus-within #chatInputHolder,
+#uiBase.onGame:not(.onSpect) #chatInputHolder:has(#voiceIcon.voiceOn) { opacity: 1; transform: translateY(0); }
+#uiBase.onGame:not(.onSpect) #chatHolder:focus-within #chatList,
+#uiBase.onGame:not(.onSpect) #chatList:has(~ #chatInputHolder #voiceIcon.voiceOn) { transform: translateY(0); }
 `;
 
 let chatStyle: HTMLStyleElement | null = null;

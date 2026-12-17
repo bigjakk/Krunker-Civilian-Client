@@ -1290,7 +1290,7 @@ export function buildChatSection(body: HTMLElement, gameConf: any, translatorCon
 
   chatGroup.appendChild(createToggleRow({
     label: 'Auto-Hide Chat Input',
-    desc: 'Fade the chat input box out in-game until you open chat',
+    desc: 'Fade the chat input box out in-game until you open chat or your mic is on',
     checked: game.autoHideChat, instant: true,
     onChange: (v) => { game.autoHideChat = v; saveGame(); setAutoHideChat(v); },
   }));
