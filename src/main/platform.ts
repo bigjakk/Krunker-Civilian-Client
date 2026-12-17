@@ -113,6 +113,9 @@ export function applyPlatformFlags(info: PlatformInfo, advanced: AppConfig['adva
     disableFeatures('CalculateNativeWinOcclusion', 'HardwareMediaKeyHandling');
   }
 
+  // macOS: Chromium's own DNS client queries the DNS server directly, and a LAN server triggers the Local Network prompt
+  if (info.os === 'darwin') disableFeatures('AsyncDns');
+
   if (info.isLinux) {
     // NOTE: --ozone-platform must be set on the launcher CLI — Chromium parses it
     // during early C++ startup, before our JS runs, so app.commandLine.appendSwitch
